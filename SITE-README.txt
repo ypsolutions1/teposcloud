@@ -40,5 +40,5 @@ in every HTML page or purge the relevant CDN/browser cache.
 Search engines
 --------------
 
-Replace YOUR-DOMAIN in sitemap.xml and robots.txt with the production domain,
-then submit the sitemap through Google Search Console.
+sitemap.xml and robots.txt use https://www.teposcloud.co.uk. When you add a page,
+add it to sitemap.xml, then resubmit the sitemap in Google Search Console.
