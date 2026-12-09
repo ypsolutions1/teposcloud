@@ -8,34 +8,37 @@ require_once __DIR__ . '/phpmailer/Exception.php';
 require_once __DIR__ . '/phpmailer/PHPMailer.php';
 require_once __DIR__ . '/phpmailer/SMTP.php';
 
-$smtp = [
-    'host' => 'smtp.office365.com',
-    'port' => 587,
-    'username' => 'noreply@teposcloud.co.uk',
-    'password' => 'replace-with-smtp-password',
-    'encryption' => PHPMailer::ENCRYPTION_STARTTLS,
-    'from_address' => 'noreply@teposcloud.co.uk',
-    'from_name' => 'TEPOSCloud Website',
-];
-
 /*
- * Google reCAPTCHA v3 configuration
- *
- * Add the matching public site key near the top of site.js. Keep domain
- * validation enabled in Google's console and list every permitted production
- * hostname below. Add localhost temporarily if local verification is required.
+ * Private settings (SMTP login, reCAPTCHA secret, recipients) live in
+ * teposcloud-config.php, one folder ABOVE public_html, so they are never served
+ * by the web server and never stored in the website repository.
  */
-$recaptcha = [
-    'secret_key' => 'replace-with-recaptcha-secret',
-    'minimum_score' => 0.5,
-    'action' => 'demo_request',
-    'allowed_hostnames' => ['teposcloud.co.uk', 'www.teposcloud.co.uk'],
-];
+$configFile = null;
+$searchDir = __DIR__;
+for ($level = 0; $level < 8; $level++) {
+    if (basename($searchDir) === 'public_html') {
+        $configFile = dirname($searchDir) . '/teposcloud-config.php';
+        break;
+    }
+    $parentDir = dirname($searchDir);
+    if ($parentDir === $searchDir) {
+        break;
+    }
+    $searchDir = $parentDir;
+}
 
-$recipientAddress = 'info@teposcloud.co.uk';
-$recipientName = 'TEPOSCloud Website';
-$copyAddress = 'yusuf@y-p.uk';
-$copyName = 'Yusuf';
+$config = ($configFile !== null && is_file($configFile)) ? require $configFile : null;
+if (!is_array($config) || !isset($config['smtp'], $config['recaptcha'], $config['recipient'])) {
+    error_log('submission.php: teposcloud-config.php was not found or is incomplete.');
+    respond(500, ['ok' => false, 'message' => 'Sorry, we could not send your request right now. Please call 01254 664 064.']);
+}
+
+$smtp = $config['smtp'];
+$recaptcha = $config['recaptcha'];
+$recipientAddress = (string) $config['recipient']['address'];
+$recipientName = (string) $config['recipient']['name'];
+$copyAddress = (string) ($config['copy']['address'] ?? '');
+$copyName = (string) ($config['copy']['name'] ?? '');
 
 /**
  * Return a JSON response and stop further processing.
@@ -288,7 +291,9 @@ try {
 
     $mail->setFrom($smtp['from_address'], $smtp['from_name']);
     $mail->addAddress($recipientAddress, $recipientName);
-    $mail->addCC($copyAddress, $copyName);
+    if ($copyAddress !== '') {
+        $mail->addCC($copyAddress, $copyName);
+    }
     $mail->addReplyTo($email, $name);
     $mail->Subject = 'New TEPOS demo request – ' . $company;
     $mail->isHTML(true);

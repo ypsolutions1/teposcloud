@@ -46,8 +46,8 @@ jobs:
           mkdir build
           rsync -a \
             --exclude '.git' --exclude '.github' --exclude '.gitignore' \
-            --exclude 'SITE-README.txt' --exclude 'submission.example.php' \
-            --exclude 'submission.php' --exclude '.htaccess' --exclude 'build' \
+            --exclude 'SITE-README.txt' \
+            --exclude 'config.example.php' --exclude '.htaccess' --exclude 'build' \
             ./ build/
           if [ "$TARGET" = "staging" ]; then
             printf 'User-agent: *\nDisallow: /\n' > build/robots.txt

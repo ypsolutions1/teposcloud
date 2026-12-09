@@ -11,8 +11,10 @@ request through PHPMailer.
 Before deployment, configure:
 
 1. The public reCAPTCHA v3 site key near the top of site.js.
-2. SMTP credentials and the private reCAPTCHA key at the top of submission.php.
-3. The permitted production hostnames and score threshold in submission.php.
+2. Upload teposcloud-config.php (SMTP login, private reCAPTCHA key, recipients) to the
+   folder ABOVE public_html, e.g. /home/teposcloudco/. See config.example.php. It is never
+   deployed or stored in Git, and submission.php finds it automatically.
+3. The permitted hostnames and score threshold are in the same config file.
 
 For SMTP port 587, use PHPMailer::ENCRYPTION_STARTTLS. For port 465, use
 PHPMailer::ENCRYPTION_SMTPS. The sender address should normally match the
