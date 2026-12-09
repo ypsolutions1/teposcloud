@@ -1,0 +1,91 @@
+name: Deploy website
+
+# Push to main  -> deploys to STAGING automatically.
+# Run manually  -> choose target "live" to publish (uses the "production" environment,
+#                  where you can require an approval under Settings > Environments).
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Where to deploy
+        type: choice
+        options: [staging, live]
+        default: staging
+
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.target || 'staging' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ (github.event_name == 'workflow_dispatch' && inputs.target == 'live') && 'production' || 'staging' }}
+    env:
+      TARGET: ${{ (github.event_name == 'workflow_dispatch' && inputs.target == 'live') && 'live' || 'staging' }}
+      METHOD: ${{ vars.DEPLOY_METHOD || 'ftp' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out destination
+        run: |
+          if [ "$TARGET" = "live" ]; then
+            echo "CP_DIR=${{ vars.CPANEL_LIVE_DEPLOY_DIR || 'public_html' }}" >> "$GITHUB_ENV"
+            echo "FTP_DIR=${{ vars.FTP_LIVE_SERVER_DIR || '/' }}" >> "$GITHUB_ENV"
+          else
+            echo "CP_DIR=${{ vars.CPANEL_DEPLOY_DIR || 'public_html/staging' }}" >> "$GITHUB_ENV"
+            echo "FTP_DIR=${{ vars.FTP_SERVER_DIR || '/staging/' }}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build the upload folder
+        run: |
+          mkdir build
+          rsync -a \
+            --exclude '.git' --exclude '.github' --exclude '.gitignore' \
+            --exclude 'SITE-README.txt' --exclude 'submission.example.php' \
+            --exclude 'submission.php' --exclude '.htaccess' --exclude 'build' \
+            ./ build/
+          if [ "$TARGET" = "staging" ]; then
+            printf 'User-agent: *\nDisallow: /\n' > build/robots.txt
+          fi
+          find build -type f | wc -l
+
+      - name: Deploy with cPanel API
+        if: env.METHOD == 'cpanel'
+        env:
+          HOST: ${{ secrets.FTP_SERVER }}
+          CP_USER: ${{ vars.CPANEL_USERNAME }}
+          CP_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          BASE="https://${HOST}:2083"
+          AUTH="Authorization: cpanel ${CP_USER}:${CP_TOKEN}"
+          cd build
+          # create any sub folders first (ignored if they already exist)
+          find . -type d ! -path . | sed 's|^\./||' | sort | while read -r d; do
+            parent="$CP_DIR/$(dirname "$d")"; parent="${parent%/.}"
+            curl -sS -H "$AUTH" --get "$BASE/json-api/cpanel" \
+              --data-urlencode "cpanel_jsonapi_module=Fileman" \
+              --data-urlencode "cpanel_jsonapi_func=mkdir" \
+              --data-urlencode "cpanel_jsonapi_apiversion=2" \
+              --data-urlencode "path=$parent" --data-urlencode "name=$(basename "$d")" >/dev/null || true
+          done
+          find . -type f | sed 's|^\./||' | while read -r f; do
+            dir="$CP_DIR/$(dirname "$f")"; dir="${dir%/.}"
+            out=$(curl -sS -H "$AUTH" -F "dir=$dir" -F "overwrite=1" -F "file-1=@$f" "$BASE/execute/Fileman/upload_files")
+            if echo "$out" | grep -q '"status":1'; then echo "uploaded $f"; else echo "FAILED $f: $out"; exit 1; fi
+          done
+
+      - name: Deploy with FTP
+        if: env.METHOD != 'cpanel'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          local-dir: ./build/
+          server-dir: ${{ env.FTP_DIR }}
