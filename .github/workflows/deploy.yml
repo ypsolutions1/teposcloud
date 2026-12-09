@@ -57,12 +57,15 @@ jobs:
       - name: Deploy with cPanel API
         if: env.METHOD == 'cpanel'
         env:
-          HOST: ${{ secrets.FTP_SERVER }}
+          SERVER: ${{ secrets.FTP_SERVER }}
+          HOST: ${{ vars.CPANEL_HOST || 'cpanel.teposcloud.co.uk' }}
           CP_USER: ${{ vars.CPANEL_USERNAME }}
           CP_TOKEN: ${{ secrets.CPANEL_API_TOKEN }}
         run: |
           set -euo pipefail
           BASE="https://${HOST}:2083"
+          # connect to the server address, but verify the certificate for the hostname
+          export CURL_HOME=$PWD; printf 'resolve = "%s:2083:%s"\n' "$HOST" "$SERVER" > .curlrc
           AUTH="Authorization: cpanel ${CP_USER}:${CP_TOKEN}"
           cd build
           # create any sub folders first (ignored if they already exist)
